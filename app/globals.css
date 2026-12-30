@@ -373,3 +373,22 @@ nav.tabs .count.ok{background:var(--ok-soft);color:var(--ok)}
 .th-sort.on .arr{opacity:1;color:var(--accent)}
 .th-sort .ord{display:inline-grid;place-items:center;min-width:14px;height:14px;border-radius:999px;background:var(--accent);color:var(--accent-ink);font-size:9.5px;line-height:1}
 @media (prefers-reduced-motion:reduce){.multi-menu,.multi-menu.open,.multi-arr{transition:none}}
+
+/* ───────── selección y compartir enlaces ───────── */
+.tbl .pick{width:36px;text-align:center}
+.pick input{width:16px;height:16px;margin:0;accent-color:var(--accent);cursor:pointer}
+.tbl tbody td{transition:background-color .18s}
+.tbl tbody tr.picked td{background:var(--accent-soft)}
+.share{display:grid;grid-template-rows:0fr;opacity:0;visibility:hidden;margin-top:-12px;transition:grid-template-rows .2s,opacity .2s,margin .2s,visibility 0s .2s}
+.share.open{grid-template-rows:1fr;opacity:1;visibility:visible;margin-top:0;transition:grid-template-rows .2s,opacity .2s,margin .2s,visibility 0s}
+.share-in{overflow:hidden;min-height:0;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+@media (prefers-reduced-motion:reduce){.share,.share.open,.tbl tbody td{transition:none}}
+
+/* ───────── métricas según filtros ───────── */
+.kpis.kpis-f{grid-template-columns:repeat(8,minmax(0,1fr));gap:1px;background:var(--line);flex:none}
+.kpis.kpis-f .kpi:nth-child(n){border:0;background:var(--surface)}
+.kpis-f .v{animation:kpi-in .25s ease}
+@keyframes kpi-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+@media (max-width:1300px){.kpis.kpis-f{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media (max-width:520px){.kpis.kpis-f{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (prefers-reduced-motion:reduce){.kpis-f .v{animation:none}}
