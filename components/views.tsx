@@ -14,8 +14,8 @@ export interface Ctx {
   openPerson: (name: string) => void;
 }
 
-export interface TF { q: string; proj: string[]; dev: string[]; type: string[]; cat: string[]; flags: string[] }
-export const defaultTF: TF = { q: '', proj: [], dev: [], type: [], cat: [], flags: [] };
+export interface TF { q: string; proj: string[]; dev: string[]; type: string[]; cat: string[]; appr: string[]; flags: string[] }
+export const defaultTF: TF = { q: '', proj: [], dev: [], type: [], cat: [], appr: [], flags: [] };
 
 const uniq = (a: string[]) => [...new Set(a.filter(Boolean))].sort((x, y) => x.localeCompare(y, 'es'));
 
@@ -276,7 +276,15 @@ export function Tareas({ m, open, tf, setTf }: Ctx & { tf: TF; setTf: (t: TF) =>
   const projs = useMemo(() => uniq(m.issues.map((i) => i.project.key)), [m]);
   const devs = useMemo(() => uniq(m.issues.map((i) => i.assignee)), [m]);
   const types = useMemo(() => uniq(m.issues.map((i) => i.type)), [m]);
+  // Aprobadores de lo que está esperando aprobación
+  const apprs = useMemo(() => {
+    const w = m.issues.filter((i) => stageOf(i, m.rules) === 'approval');
+    const names = uniq(w.flatMap((i) => i.approvers));
+    return w.some((i) => !i.approvers.length) ? [...names, 'Sin aprobador'] : names;
+  }, [m]);
   const rows = useMemo(() => m.issues.filter((i) => {
+    // Filtrar por aprobador deja solo lo que espera la aprobación de esas personas
+    if (tf.appr.length && !(stageOf(i, m.rules) === 'approval' && (i.approvers.length ? i.approvers : ['Sin aprobador']).some((n) => tf.appr.includes(n)))) return false;
     if (!picks(tf.proj, i.project.key) || !picks(tf.dev, i.assignee) || !picks(tf.type, i.type)) return false;
     // Sin estados marcados se muestran los abiertos (salvo al pedir los completados)
     if (tf.cat.length ? !tf.cat.includes(stageOf(i, m.rules)) : !i.open && !tf.flags.includes('completados30')) return false;
@@ -331,7 +339,7 @@ export function Tareas({ m, open, tf, setTf }: Ctx & { tf: TF; setTf: (t: TF) =>
     try { await navigator.clipboard.writeText(text); setCopied('ok'); } catch { setCopied('error'); }
   };
   const flag = (v: string, l: string) => <Chip on={tf.flags.includes(v)} onClick={() => setTf({ ...tf, flags: tf.flags.includes(v) ? tf.flags.filter((x) => x !== v) : [...tf.flags, v] })}>{l}</Chip>;
-  const dirty = !!(tf.q || tf.proj.length || tf.dev.length || tf.type.length || tf.cat.length || tf.flags.length || card || sel.length || ts.custom);
+  const dirty = !!(tf.q || tf.proj.length || tf.dev.length || tf.type.length || tf.cat.length || tf.appr.length || tf.flags.length || card || sel.length || ts.custom);
   const clearAll = () => { setTf(defaultTF); setCard(null); setSel([]); setCopied(null); ts.reset(); };
   return (
     <section className="section">
@@ -351,6 +359,7 @@ export function Tareas({ m, open, tf, setTf }: Ctx & { tf: TF; setTf: (t: TF) =>
         <MultiSelect id="tf-dev" label="Responsable" value={tf.dev} onChange={(v) => setTf({ ...tf, dev: v })} options={devs} />
         <MultiSelect id="tf-type" label="Tipo" value={tf.type} onChange={(v) => setTf({ ...tf, type: v })} options={types} />
         <MultiSelect id="tf-cat" label="Estado" value={tf.cat} onChange={(v) => setTf({ ...tf, cat: v })} options={STAGES} empty="Abiertos" />
+        <MultiSelect id="tf-appr" label="Aprobador" value={tf.appr} onChange={(v) => setTf({ ...tf, appr: v })} options={apprs} />
       </div>
       <div className="chips">{flag('hoy', 'Con actividad hoy')}{flag('vencidos', 'Vencidos')}{flag('bloqueados', 'Bloqueados')}{flag('detenidas', `Más de ${m.rules.inprog} d en curso`)}{flag('qa', 'Pendientes de QA')}{flag('idavuelta', 'Ida y vuelta de estado')}{flag('sprint', 'Sprint activo')}{flag('completados30', 'Completados 30 d')}</div>
       <div className="chips" aria-label="Filtro rápido por etapa">
