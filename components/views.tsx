@@ -1,9 +1,9 @@
 'use client';
 import { useMemo, useState } from 'react';
 import type { Deploy, Issue, Model, Week } from '@/lib/types';
-import { DAY, TAGS, TONE_LABEL, clip, isDone, median, r1, tagsOf } from '@/lib/rules';
+import { DAY, STAGES, TAGS, stageOf, clip, isDone, median, r1, tagsOf } from '@/lib/rules';
 import { PERIODS, type Period, dayOf, daysTxt, fH, fS, inPeriod, relDayLabel } from '@/lib/format';
-import { Avatar, Chip, CritPill, EnvChip, KeyBtn, KeyLink, KindTag, PersonTag, SearchField, SelectField, StatusPill, StatusTag, matches, useSort } from './ui';
+import { Avatar, Chip, CritPill, EnvChip, KeyBtn, KeyLink, KindTag, PersonTag, MultiSelect, SearchField, SelectField, StatusPill, StatusTag, matches, picks, useSort } from './ui';
 
 export type KpiTarget = 'open' | 'inprog' | 'blocked' | 'overdue' | 'done30' | 'prd7';
 
@@ -14,8 +14,8 @@ export interface Ctx {
   openPerson: (name: string) => void;
 }
 
-export interface TF { q: string; proj: string; dev: string; cat: string; flags: string[]; sort: string }
-export const defaultTF: TF = { q: '', proj: '', dev: '', cat: 'abiertos', flags: [], sort: 'updated' };
+export interface TF { q: string; proj: string[]; dev: string[]; cat: string[]; flags: string[] }
+export const defaultTF: TF = { q: '', proj: [], dev: [], cat: [], flags: [] };
 
 const uniq = (a: string[]) => [...new Set(a.filter(Boolean))].sort((x, y) => x.localeCompare(y, 'es'));
 
@@ -222,18 +222,16 @@ const CRIT_RANK = { Alta: 0, Media: 1, Baja: 2 } as const;
 export function Stoppers({ m, byKey, open, initKind = 'todos' }: Ctx & { initKind?: 'todos' | 'hechos' | 'inferidos' }) {
   const [kind, setKind] = useState<'todos' | 'hechos' | 'inferidos'>(initKind);
   const [q, setQ] = useState('');
-  const [crit, setCrit] = useState('');
-  const [proj, setProj] = useState('');
-  const [dev, setDev] = useState('');
+  const [crit, setCrit] = useState<string[]>([]);
+  const [proj, setProj] = useState<string[]>([]);
+  const [dev, setDev] = useState<string[]>([]);
   const projs = useMemo(() => uniq(m.stoppers.map((s) => byKey.get(s.key)!.project.key)), [m, byKey]);
   const devs = useMemo(() => uniq(m.stoppers.map((s) => byKey.get(s.key)!.assignee)), [m, byKey]);
   const rows = useMemo(() => m.stoppers.filter((s) => {
     const i = byKey.get(s.key)!;
     if (kind === 'hechos' && s.kind !== 'hecho') return false;
     if (kind === 'inferidos' && s.kind !== 'inferencia') return false;
-    if (crit && s.crit !== crit) return false;
-    if (proj && i.project.key !== proj) return false;
-    if (dev && i.assignee !== dev) return false;
+    if (!picks(crit, s.crit) || !picks(proj, i.project.key) || !picks(dev, i.assignee)) return false;
     return matches(q, i.key, i.summary, s.reasons.join(' '), s.last?.text, s.resolver);
   }), [m, byKey, kind, crit, proj, dev, q]);
   const ss = useSort(rows, {
@@ -249,9 +247,9 @@ export function Stoppers({ m, byKey, open, initKind = 'todos' }: Ctx & { initKin
       </div>
       <div className="filters">
         <SearchField id="st-q" value={q} onChange={setQ} placeholder="Clave, resumen, motivo o comentario" />
-        <SelectField id="st-crit" label="Criticidad" value={crit} onChange={setCrit} options={['Alta', 'Media', 'Baja']} all="Todas" />
-        <SelectField id="st-proj" label="Proyecto" value={proj} onChange={setProj} options={projs} />
-        <SelectField id="st-dev" label="Responsable" value={dev} onChange={setDev} options={devs} />
+        <MultiSelect id="st-crit" label="Criticidad" value={crit} onChange={setCrit} options={['Alta', 'Media', 'Baja']} empty="Todas" />
+        <MultiSelect id="st-proj" label="Proyecto" value={proj} onChange={setProj} options={projs} />
+        <MultiSelect id="st-dev" label="Responsable" value={dev} onChange={setDev} options={devs} />
       </div>
       <p className="small muted" style={{ margin: 0, maxWidth: '80ch' }}><strong>Hecho</strong>: flag de impedimento, estado o etiqueta de bloqueo, o vínculo «bloqueado por» abierto. <strong>Inferencia</strong>: un comentario de los últimos 14 días habla de bloqueo o espera. La criticidad combina prioridad, tiempo transcurrido y si el issue está en el sprint activo.</p>
       <div className="tbl-wrap"><table className="tbl">
@@ -278,10 +276,9 @@ export function Tareas({ m, open, tf, setTf }: Ctx & { tf: TF; setTf: (t: TF) =>
   const projs = useMemo(() => uniq(m.issues.map((i) => i.project.key)), [m]);
   const devs = useMemo(() => uniq(m.issues.map((i) => i.assignee)), [m]);
   const rows = useMemo(() => m.issues.filter((i) => {
-    if (tf.proj && i.project.key !== tf.proj) return false;
-    if (tf.dev && i.assignee !== tf.dev) return false;
-    if (tf.cat === 'abiertos' && !i.open) return false;
-    if (['new', 'indeterminate', 'done'].includes(tf.cat) && i.cat !== tf.cat) return false;
+    if (!picks(tf.proj, i.project.key) || !picks(tf.dev, i.assignee)) return false;
+    // Sin estados marcados se muestran los abiertos (salvo al pedir los completados)
+    if (tf.cat.length ? !tf.cat.includes(stageOf(i, m.rules)) : !i.open && !tf.flags.includes('completados30')) return false;
     for (const fl of tf.flags) {
       if (fl === 'vencidos' && !i.overdue) return false;
       if (fl === 'bloqueados' && !(i.blocked || i.blockInfer)) return false;
@@ -296,7 +293,7 @@ export function Tareas({ m, open, tf, setTf }: Ctx & { tf: TF; setTf: (t: TF) =>
   }), [m, tf]);
   const ts = useSort(rows, {
     key: (i) => i.key, sum: (i) => i.summary, proj: (i) => i.project.key, dev: (i) => i.assignee, status: (i) => i.status,
-    days: (i) => i.daysInStatus, prio: (i) => i.prio, sp: (i) => i.sp, due: (i) => i.due, act: (i) => i.lastActivity,
+    days: (i) => (i.daysInStatus == null ? null : Math.floor(i.daysInStatus)), prio: (i) => i.prio, sp: (i) => i.sp, due: (i) => (i.due ? dayOf(i.due) : null), act: (i) => i.lastActivity,
   }, { key: 'act', dir: 'desc' });
   const flag = (v: string, l: string) => <Chip on={tf.flags.includes(v)} onClick={() => setTf({ ...tf, flags: tf.flags.includes(v) ? tf.flags.filter((x) => x !== v) : [...tf.flags, v] })}>{l}</Chip>;
   return (
@@ -304,12 +301,17 @@ export function Tareas({ m, open, tf, setTf }: Ctx & { tf: TF; setTf: (t: TF) =>
       <div className="section-head"><h2>Tareas</h2><span className="count-line num">{rows.length} de {m.issues.length}{rows.length > 400 ? ' · mostrando 400' : ''}</span></div>
       <div className="filters">
         <SearchField id="tf-q" value={tf.q} onChange={(v) => setTf({ ...tf, q: v })} placeholder="Clave, resumen, estado, persona" />
-        <SelectField id="tf-proj" label="Proyecto" value={tf.proj} onChange={(v) => setTf({ ...tf, proj: v })} options={projs} />
-        <SelectField id="tf-dev" label="Responsable" value={tf.dev} onChange={(v) => setTf({ ...tf, dev: v })} options={devs} />
-        <SelectField id="tf-cat" label="Estado" value={tf.cat} onChange={(v) => setTf({ ...tf, cat: v })} all={null} options={[['abiertos', 'Abiertos'], ['todos', 'Todos'], ['new', 'Por hacer'], ['indeterminate', 'En curso'], ['done', 'Finalizados']]} />
+        <MultiSelect id="tf-proj" label="Proyecto" value={tf.proj} onChange={(v) => setTf({ ...tf, proj: v })} options={projs} />
+        <MultiSelect id="tf-dev" label="Responsable" value={tf.dev} onChange={(v) => setTf({ ...tf, dev: v })} options={devs} />
+        <MultiSelect id="tf-cat" label="Estado" value={tf.cat} onChange={(v) => setTf({ ...tf, cat: v })} options={STAGES} empty="Abiertos" />
       </div>
       <div className="chips">{flag('hoy', 'Con actividad hoy')}{flag('vencidos', 'Vencidos')}{flag('bloqueados', 'Bloqueados')}{flag('detenidas', `Más de ${m.rules.inprog} d en curso`)}{flag('qa', 'Pendientes de QA')}{flag('idavuelta', 'Ida y vuelta de estado')}{flag('sprint', 'Sprint activo')}{flag('completados30', 'Completados 30 d')}</div>
-      <div className="legend" aria-label="Colores de estado">{TONE_LABEL.map(([t, l]) => <span key={t}><i className={`st-dot st-${t}`} />{l}</span>)}</div>
+      <div className="chips" aria-label="Filtro rápido por etapa">
+        {STAGES.filter(([s]) => s !== 'newun').map(([s, l]) => (
+          <Chip key={s} on={tf.cat.includes(s)} onClick={() => setTf({ ...tf, cat: tf.cat.includes(s) ? tf.cat.filter((x) => x !== s) : [...tf.cat, s] })}><i className={`st-dot st-${s}`} />{l}</Chip>
+        ))}
+      </div>
+      {ts.custom && <div className="small muted">Orden combinado: el número en cada encabezado indica la prioridad. <button type="button" className="btn link" onClick={ts.reset}>Restablecer orden</button></div>}
       <div className="tbl-wrap"><table className="tbl">
         <thead><tr>{ts.th('key', 'Clave')}{ts.th('sum', 'Resumen')}{ts.th('proj', 'Proyecto')}{ts.th('dev', 'Responsable')}{ts.th('status', 'Estado')}{ts.th('days', 'En estado', { num: true, cls: 'r' })}{ts.th('prio', 'Prioridad', { num: true })}{ts.th('sp', 'SP', { num: true, cls: 'r' })}{ts.th('due', 'Vence', { cls: 'r' })}{ts.th('act', 'Última actividad', { num: true })}</tr></thead>
         <tbody>{ts.sorted.length ? ts.sorted.slice(0, 400).map((i) => (
@@ -334,12 +336,12 @@ export function Tareas({ m, open, tf, setTf }: Ctx & { tf: TF; setTf: (t: TF) =>
 type DGroup = 'dia' | 'ambiente' | 'proyecto' | 'tipo' | 'persona';
 const ENV_ORDER = { PRD: 0, QA: 1, DEV: 2 } as const;
 export function Despliegues({ m, byKey, open, init }: Ctx & { init?: { env: 'todos' | 'DEV' | 'QA' | 'PRD'; days: number } }) {
-  const [env, setEnv] = useState<'todos' | 'DEV' | 'QA' | 'PRD'>(init?.env ?? 'todos');
+  const [env, setEnv] = useState<string[]>(init?.env && init.env !== 'todos' ? [init.env] : []);
   const [days, setDays] = useState(init?.days ?? 30);
   const [q, setQ] = useState('');
-  const [proj, setProj] = useState('');
-  const [who, setWho] = useState('');
-  const [type, setType] = useState('');
+  const [proj, setProj] = useState<string[]>([]);
+  const [who, setWho] = useState<string[]>([]);
+  const [type, setType] = useState<string[]>([]);
   const [by, setBy] = useState<DGroup>('dia');
   const inRange = useMemo(() => m.deploys.filter((d) => m.ref - d.at <= days * DAY), [m, days]);
   const projs = useMemo(() => uniq(inRange.map((d) => byKey.get(d.key)!.project.key)), [inRange, byKey]);
@@ -347,10 +349,7 @@ export function Despliegues({ m, byKey, open, init }: Ctx & { init?: { env: 'tod
   const types = useMemo(() => uniq(inRange.map((d) => byKey.get(d.key)!.type)), [inRange, byKey]);
   const list = useMemo(() => inRange.filter((d) => {
     const i = byKey.get(d.key)!;
-    if (env !== 'todos' && d.env !== env) return false;
-    if (proj && i.project.key !== proj) return false;
-    if (who && d.by !== who) return false;
-    if (type && i.type !== type) return false;
+    if (!picks(env, d.env) || !picks(proj, i.project.key) || !picks(who, d.by) || !picks(type, i.type)) return false;
     return matches(q, i.key, i.summary, i.versions.join(' '));
   }), [inRange, byKey, env, proj, who, type, q]);
   const count = (e: string) => inRange.filter((d) => d.env === e).length;
@@ -377,15 +376,15 @@ export function Despliegues({ m, byKey, open, init }: Ctx & { init?: { env: 'tod
       <div className="section-head"><h2>Bitácora de despliegues</h2><span className="count-line num">DEV {count('DEV')} · QA {count('QA')} · PRD {count('PRD')} en {days} días</span></div>
       <div className="banner info"><p>Cada entrada es una transición hacia un estado de ambiente (DEV, QA o PRD) según las expresiones configuradas en Vercel. Jira no registra el resultado del pipeline ni la hora real del despliegue: para eso hace falta integrar la fuente de CI/CD.</p></div>
       <div className="chips">
-        {(['todos', 'DEV', 'QA', 'PRD'] as const).map((e) => <Chip key={e} on={env === e} onClick={() => setEnv(e)}>{e === 'todos' ? 'Todos los ambientes' : e}</Chip>)}
+        {(['todos', 'DEV', 'QA', 'PRD'] as const).map((e) => <Chip key={e} on={e === 'todos' ? !env.length : env.includes(e)} onClick={() => setEnv(e === 'todos' ? [] : env.includes(e) ? env.filter((x) => x !== e) : [...env, e])}>{e === 'todos' ? 'Todos los ambientes' : e}</Chip>)}
         <span style={{ width: 12 }} />
         {[7, 30, 90].map((d) => <Chip key={d} on={days === d} onClick={() => setDays(d)}>{d} días</Chip>)}
       </div>
       <div className="filters">
         <SearchField id="dp-q" value={q} onChange={setQ} placeholder="Clave, resumen o versión" />
-        <SelectField id="dp-proj" label="Proyecto" value={proj} onChange={setProj} options={projs} />
-        <SelectField id="dp-type" label="Tipo de issue" value={type} onChange={setType} options={types} />
-        <SelectField id="dp-who" label="Movido por" value={who} onChange={setWho} options={whos} />
+        <MultiSelect id="dp-proj" label="Proyecto" value={proj} onChange={setProj} options={projs} />
+        <MultiSelect id="dp-type" label="Tipo de issue" value={type} onChange={setType} options={types} />
+        <MultiSelect id="dp-who" label="Movido por" value={who} onChange={setWho} options={whos} />
         <SelectField id="dp-by" label="Agrupar por" value={by} onChange={(v) => setBy(v as DGroup)} all={null} options={[['dia', 'Día'], ['ambiente', 'Ambiente'], ['proyecto', 'Proyecto'], ['tipo', 'Tipo de issue'], ['persona', 'Persona']]} />
       </div>
       <div className="panel list-scroll">
@@ -413,8 +412,8 @@ export function Despliegues({ m, byKey, open, init }: Ctx & { init?: { env: 'tod
 export function Comentarios({ m, open }: Ctx) {
   const [days, setDays] = useState(7);
   const [tag, setTag] = useState('');
-  const [proj, setProj] = useState('');
-  const [author, setAuthor] = useState('');
+  const [proj, setProj] = useState<string[]>([]);
+  const [author, setAuthor] = useState<string[]>([]);
   const [q, setQ] = useState('');
   const all = useMemo(() => {
     const out: { i: Issue; c: Issue['comments'][number]; tags: string[] }[] = [];
@@ -425,7 +424,7 @@ export function Comentarios({ m, open }: Ctx) {
   }, [m, days]);
   const projs = useMemo(() => uniq(all.map((x) => x.i.project.key)), [all]);
   const authors = useMemo(() => uniq(all.map((x) => x.c.by)), [all]);
-  const list = all.filter((x) => (!tag || x.tags.includes(tag)) && (!proj || x.i.project.key === proj) && (!author || x.c.by === author) && matches(q, x.i.key, x.i.summary, x.c.text));
+  const list = all.filter((x) => (!tag || x.tags.includes(tag)) && picks(proj, x.i.project.key) && picks(author, x.c.by) && matches(q, x.i.key, x.i.summary, x.c.text));
   const groups = useMemo(() => {
     const map = new Map<string, typeof list>();
     for (const x of list.slice(0, 300)) { const k = dayOf(x.c.at); if (!map.has(k)) map.set(k, []); map.get(k)!.push(x); }
@@ -437,8 +436,8 @@ export function Comentarios({ m, open }: Ctx) {
       <div className="filters">
         <SearchField id="cf-q" value={q} onChange={setQ} placeholder="Texto, clave o resumen" />
         <SelectField id="cf-days" label="Periodo" value={String(days)} onChange={(v) => setDays(Number(v))} all={null} options={[1, 3, 7, 14, 30].map((d) => [String(d), d === 1 ? 'Hoy' : `Últimos ${d} días`] as [string, string])} />
-        <SelectField id="cf-proj" label="Proyecto" value={proj} onChange={setProj} options={projs} />
-        <SelectField id="cf-author" label="Autor" value={author} onChange={setAuthor} options={authors} />
+        <MultiSelect id="cf-proj" label="Proyecto" value={proj} onChange={setProj} options={projs} />
+        <MultiSelect id="cf-author" label="Autor" value={author} onChange={setAuthor} options={authors} />
       </div>
       <div className="chips">
         <Chip on={!tag} onClick={() => setTag('')}>Todos</Chip>
@@ -470,9 +469,9 @@ type CPeriod = Period | 'todo';
 export function Completadas({ m, open, initPeriod = '7d' }: Ctx & { initPeriod?: CPeriod }) {
   const [period, setPeriod] = useState<CPeriod>(initPeriod);
   const [q, setQ] = useState('');
-  const [proj, setProj] = useState('');
-  const [dev, setDev] = useState('');
-  const [type, setType] = useState('');
+  const [proj, setProj] = useState<string[]>([]);
+  const [dev, setDev] = useState<string[]>([]);
+  const [type, setType] = useState<string[]>([]);
   const done = useMemo(() => {
     const now = Date.now();
     return m.issues
@@ -487,7 +486,7 @@ export function Completadas({ m, open, initPeriod = '7d' }: Ctx & { initPeriod?:
   const projs = useMemo(() => uniq(done.map((x) => x.i.project.key)), [done]);
   const devs = useMemo(() => uniq(done.map((x) => x.i.assignee)), [done]);
   const types = useMemo(() => uniq(done.map((x) => x.i.type)), [done]);
-  const rows = done.filter((x) => (!proj || x.i.project.key === proj) && (!dev || x.i.assignee === dev) && (!type || x.i.type === type) && matches(q, x.i.key, x.i.summary, x.i.assignee, x.by));
+  const rows = done.filter((x) => picks(proj, x.i.project.key) && picks(dev, x.i.assignee) && picks(type, x.i.type) && matches(q, x.i.key, x.i.summary, x.i.assignee, x.by));
   const groups = useMemo(() => {
     const map = new Map<string, typeof rows>();
     for (const x of rows.slice(0, 500)) { const k = dayOf(x.i.resolved!); if (!map.has(k)) map.set(k, []); map.get(k)!.push(x); }
@@ -505,9 +504,9 @@ export function Completadas({ m, open, initPeriod = '7d' }: Ctx & { initPeriod?:
       </div>
       <div className="filters">
         <SearchField id="cp-q" value={q} onChange={setQ} placeholder="Clave, resumen o persona" />
-        <SelectField id="cp-proj" label="Proyecto" value={proj} onChange={setProj} options={projs} />
-        <SelectField id="cp-dev" label="Responsable" value={dev} onChange={setDev} options={devs} />
-        <SelectField id="cp-type" label="Tipo de issue" value={type} onChange={setType} options={types} />
+        <MultiSelect id="cp-proj" label="Proyecto" value={proj} onChange={setProj} options={projs} />
+        <MultiSelect id="cp-dev" label="Responsable" value={dev} onChange={setDev} options={devs} />
+        <MultiSelect id="cp-type" label="Tipo de issue" value={type} onChange={setType} options={types} />
       </div>
       <p className="small muted" style={{ margin: 0 }}>Incidencias que pasaron a un estado final (por ejemplo «Actividad completada»). Las canceladas no aparecen. El ciclo es el tiempo entre la creación y el cierre.</p>
       <div className="tbl-wrap"><table className="tbl">

@@ -7,7 +7,7 @@ import IssueDrawer from './IssueDrawer';
 import PersonDrawer from './PersonDrawer';
 import type { Period } from '@/lib/format';
 import { Comentarios, Completadas, Despliegues, Equipo, Resumen, Stoppers, Tareas, defaultTF, type KpiTarget, type TF } from './views';
-import { isDone } from '@/lib/rules';
+import { OPEN_STAGES, isDone } from '@/lib/rules';
 import { inPeriod } from '@/lib/format';
 import { RulesCtx } from './ui';
 
@@ -122,7 +122,7 @@ export default function Dashboard() {
     if (t === 'prd7') { setPreset({ n, dep: { env: 'PRD', days: 7 } }); go('despliegues'); return; }
     if (t === 'done30') { setPreset({ n, done: '30d' }); go('completadas'); return; }
     const map: Record<string, Partial<TF>> = {
-      open: { cat: 'abiertos' }, inprog: { cat: 'indeterminate' }, overdue: { cat: 'abiertos', flags: ['vencidos'] }, done30: { cat: 'todos', flags: ['completados30'] },
+      open: {}, inprog: { cat: OPEN_STAGES.filter((s) => s !== 'new' && s !== 'newun') }, overdue: { flags: ['vencidos'] }, done30: { flags: ['completados30'] },
     };
     setTf({ ...defaultTF, ...map[t] });
     go('tareas');
@@ -191,7 +191,7 @@ export default function Dashboard() {
           {model && model.truncated && <div className="banner"><p>La sincronización llegó al límite de páginas (JIRA_MAX_PAGES). Acota el JQL o sube el límite para traer todo.</p></div>}
           {ctx && model!.issues.length > 0 && (
             <>
-              {view === 'resumen' && <Resumen {...ctx} onKpi={onKpi} onProject={(p) => { setTf({ ...defaultTF, proj: p }); go('tareas'); }} />}
+              {view === 'resumen' && <Resumen {...ctx} onKpi={onKpi} onProject={(p) => { setTf({ ...defaultTF, proj: [p] }); go('tareas'); }} />}
               {view === 'equipo' && <Equipo {...ctx} />}
               {view === 'stoppers' && <Stoppers key={`st-${preset.n}`} {...ctx} initKind={preset.stop} />}
               {view === 'tareas' && <Tareas {...ctx} tf={tf} setTf={setTf} />}

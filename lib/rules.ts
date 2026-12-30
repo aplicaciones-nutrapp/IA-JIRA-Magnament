@@ -42,6 +42,7 @@ const DONE_RE = /completad|finaliz|cerrad|terminad|resuelt|^listo$|^done$/i;
 const NEW_RE = /por hacer|backlog|to do|pendiente$|abierto|nuevo/i;
 const APPROVAL_RE = /aprobaci[oó]n|stakeholder|por aprobar/i;
 const REVIEW_RE = /revisi[oó]n|pruebas|regresi[oó]n|aprobado por qa|testing|\buat\b|validaci[oó]n/i;
+const DEPLOY_WORD_RE = /desplieg|deploy/i;
 const reCache = new Map<string, RegExp>();
 const rx = (src: string) => {
   if (!reCache.has(src)) { let r: RegExp; try { r = new RegExp(src, 'i'); } catch { r = /$^/; } reCache.set(src, r); }
@@ -52,14 +53,25 @@ export function toneOf(status: string, cat: string | undefined, r: { dev: string
   const s = status || '';
   if (cat === 'done' || (!cat && (DONE_RE.test(s) || CANCEL_RE.test(s)))) return CANCEL_RE.test(s) ? 'canceled' : 'done';
   if (rx(r.block).test(s)) return 'blocked';
+  // «Revisión QA» o «Aprobado por QA» son revisión, no despliegue, aunque nombren un ambiente
+  if (REVIEW_RE.test(s) && !DEPLOY_WORD_RE.test(s)) return 'review';
   if (rx(r.prd).test(s)) return 'prd';
   if (rx(r.qa).test(s)) return 'qa';
   if (rx(r.dev).test(s)) return 'dev';
   if (APPROVAL_RE.test(s)) return 'approval';
-  if (REVIEW_RE.test(s)) return 'review';
   if (cat === 'new' || (!cat && NEW_RE.test(s))) return 'new';
   return 'progress';
 }
+/* ───────── etapas para filtrar (una por color de estado) ───────── */
+export type Stage = Tone | 'newun';
+export const STAGES: [Stage, string][] = TONE_LABEL.flatMap(([t, l]): [Stage, string][] => (t === 'new' ? [['new', l], ['newun', 'Por hacer sin responsable']] : [[t, l]]));
+export const OPEN_STAGES: Stage[] = STAGES.map(([s]) => s).filter((s) => s !== 'done' && s !== 'canceled');
+/** «Por hacer» exige responsable asignado; sin él queda aparte. */
+export function stageOf(i: { status: string; cat: string; assignee: string }, r: { dev: string; qa: string; prd: string; block: string }): Stage {
+  const t = toneOf(i.status, i.cat, r);
+  return t === 'new' && i.assignee === 'Sin asignar' ? 'newun' : t;
+}
+
 /** Tono estable a partir de un texto (proyectos, personas). */
 export const hueOf = (s: string) => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
 

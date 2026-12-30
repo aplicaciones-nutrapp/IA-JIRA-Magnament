@@ -6,7 +6,7 @@ Next.js 16 (App Router) para desplegar en Vercel. El API token de Jira y la API 
 ## Qué hace
 
 - **Sincroniza Jira** con `/rest/api/3/search/jql` (paginado por `nextPageToken`, con changelog, comentarios y nombres de campos). Guarda la última sincronización en memoria `JIRA_CACHE_SECONDS` y el navegador refresca cada `NEXT_PUBLIC_REFRESH_MINUTES`. El botón **Sincronizar** fuerza una consulta nueva.
-- **Vistas**: Resumen (KPIs, alertas, sprints, proyectos, flujo semanal), Equipo, Stoppers, Tareas, Despliegues (transiciones a estados DEV/QA/PRD), Comentarios y detalle de cada issue.
+- **Vistas**: Resumen (KPIs, alertas, sprints, proyectos, flujo semanal), Equipo, Stoppers, Tareas (filtros de selección múltiple por etapa, proyecto y responsable; orden por varias columnas), Despliegues (transiciones a estados DEV/QA/PRD), Comentarios y detalle de cada issue.
 - **Agente**: chat con Claude que consulta los datos con herramientas (`buscar_issues`, `detalle_issue`, `metricas_equipo`, `stoppers`, `despliegues`, `comentarios`, `evolucion`) y puede ejecutar un JQL de solo lectura en vivo (`consultar_jql`). Separa hechos, inferencias y recomendaciones. No modifica Jira.
 - **Acceso** con contraseña (`APP_PASSWORD`) y sesión firmada de 7 días.
 

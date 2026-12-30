@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Issue, Model } from '@/lib/types';
 import { isDone } from '@/lib/rules';
 import { PERIODS, type Period, daysTxt, fS, inPeriod } from '@/lib/format';
-import { Avatar, Chip, KeyLink, SearchField, SelectField, StatusPill, matches, useSort } from './ui';
+import { Avatar, Chip, KeyLink, MultiSelect, SearchField, StatusPill, matches, picks, useSort } from './ui';
 
 type Tab = 'abiertos' | 'completados' | 'actividad';
 
@@ -14,7 +14,7 @@ export default function PersonDrawer({ name, m, period, setPeriod, onClose, onOp
   const closeRef = useRef<HTMLButtonElement>(null);
   const [tab, setTab] = useState<Tab>('abiertos');
   const [q, setQ] = useState('');
-  const [status, setStatus] = useState('');
+  const [status, setStatus] = useState<string[]>([]);
   useEffect(() => { closeRef.current?.focus(); }, []);
   useEffect(() => {
     if (!escActive) return;
@@ -31,7 +31,7 @@ export default function PersonDrawer({ name, m, period, setPeriod, onClose, onOp
   const active = mine.filter((i) => inPeriod(i.lastActivity, period, now));
   const base: Issue[] = tab === 'abiertos' ? open : tab === 'completados' ? done : active;
   const statuses = useMemo(() => [...new Set(base.map((i) => i.status))].sort(), [base]);
-  const rows = base.filter((i) => (!status || i.status === status) && matches(q, i.key, i.summary, i.project.key));
+  const rows = base.filter((i) => picks(status, i.status) && matches(q, i.key, i.summary, i.project.key));
   const ts = useSort(rows, {
     key: (i) => i.key, sum: (i) => i.summary, proj: (i) => i.project.key, status: (i) => i.status, days: (i) => i.daysInStatus,
     prio: (i) => i.prio, due: (i) => i.due, done: (i) => (isDone(i) ? i.resolved : null), act: (i) => i.lastActivity,
@@ -61,13 +61,13 @@ export default function PersonDrawer({ name, m, period, setPeriod, onClose, onOp
         </div>
 
         <div className="chips">
-          <Chip on={tab === 'abiertos'} onClick={() => { setTab('abiertos'); setStatus(''); }}>Abiertos ({open.length})</Chip>
-          <Chip on={tab === 'completados'} onClick={() => { setTab('completados'); setStatus(''); }}>Completados ({done.length})</Chip>
-          <Chip on={tab === 'actividad'} onClick={() => { setTab('actividad'); setStatus(''); }}>Con actividad en el periodo ({active.length})</Chip>
+          <Chip on={tab === 'abiertos'} onClick={() => { setTab('abiertos'); setStatus([]); }}>Abiertos ({open.length})</Chip>
+          <Chip on={tab === 'completados'} onClick={() => { setTab('completados'); setStatus([]); }}>Completados ({done.length})</Chip>
+          <Chip on={tab === 'actividad'} onClick={() => { setTab('actividad'); setStatus([]); }}>Con actividad en el periodo ({active.length})</Chip>
         </div>
         <div className="filters">
           <SearchField id="pd-q" value={q} onChange={setQ} placeholder="Clave, resumen o proyecto" />
-          <SelectField id="pd-status" label="Estado" value={status} onChange={setStatus} options={statuses} />
+          <MultiSelect id="pd-status" label="Estado" value={status} onChange={setStatus} options={statuses} />
         </div>
         <div className="tbl-wrap"><table className="tbl">
           <thead><tr>{ts.th('key', 'Clave')}{ts.th('sum', 'Resumen')}{ts.th('proj', 'Proyecto')}{ts.th('status', 'Estado')}{ts.th('days', 'En estado', { num: true, cls: 'r' })}{ts.th('prio', 'Prioridad', { num: true })}{ts.th('due', 'Vence', { cls: 'r' })}{ts.th('done', 'Completado', { num: true, cls: 'r' })}{ts.th('act', 'Actividad', { num: true, cls: 'r' })}</tr></thead>

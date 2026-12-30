@@ -1,5 +1,5 @@
 'use client';
-import { createContext, useContext, useMemo, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { EnvName, Issue, Rules } from '@/lib/types';
 import { hueOf, toneOf } from '@/lib/rules';
 
@@ -61,33 +61,99 @@ export function PersonTag({ name, avatars }: { name: string; avatars?: Record<st
 
 /* ───────── tablas ordenables ───────── */
 type Val = string | number | null | undefined;
-export function useSort<T>(rows: T[], getters: Record<string, (r: T) => Val>, init: { key: string; dir: 'asc' | 'desc' }) {
-  const [s, setS] = useState(init);
+type Sort = { key: string; dir: 'asc' | 'desc' };
+const compare = (x: Val, y: Val, m: number) => {
+  if (x == null && y == null) return 0;
+  if (x == null) return 1; // los vacíos siempre al final
+  if (y == null) return -1;
+  return (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'es')) * m;
+};
+
+/**
+ * Orden por una o varias columnas. Cada toque en un encabezado agrega la columna; el segundo invierte
+ * el sentido y el tercero la quita. La prioridad es el orden en que se agregaron.
+ */
+export function useSort<T>(rows: T[], getters: Record<string, (r: T) => Val>, init: Sort) {
+  const [picked, setPicked] = useState<Sort[]>([]);
+  const active = picked.length ? picked : [init];
   const sorted = useMemo(() => {
-    const g = getters[s.key];
-    if (!g) return rows;
-    const m = s.dir === 'asc' ? 1 : -1;
+    const order = picked.length ? picked : [init];
     return [...rows].sort((a, b) => {
-      const x = g(a), y = g(b);
-      if (x == null && y == null) return 0;
-      if (x == null) return 1;
-      if (y == null) return -1;
-      return (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'es')) * m;
+      for (const s of order) {
+        const g = getters[s.key];
+        if (!g) continue;
+        const c = compare(g(a), g(b), s.dir === 'asc' ? 1 : -1);
+        if (c) return c;
+      }
+      return 0;
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows, s]);
+  }, [rows, picked]);
+  const toggle = (key: string, first: Sort['dir']) => setPicked((cur) => {
+    const found = cur.find((s) => s.key === key);
+    if (!found) return [...cur, { key, dir: first }];
+    if (found.dir === first) return cur.map((s) => (s.key === key ? { key, dir: first === 'asc' ? 'desc' : 'asc' } : s));
+    return cur.filter((s) => s.key !== key);
+  });
   const th = (key: string, label: React.ReactNode, o: { num?: boolean; cls?: string } = {}) => {
-    const on = s.key === key;
+    const n = active.findIndex((s) => s.key === key);
+    const on = n >= 0 ? active[n] : null;
     return (
-      <th className={o.cls} aria-sort={on ? (s.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
-        <button type="button" className="th-sort" onClick={() => setS(on ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: o.num ? 'desc' : 'asc' })}>
-          {label}<span className="arr" aria-hidden="true">{on ? (s.dir === 'asc' ? '▲' : '▼') : '↕'}</span>
+      <th className={o.cls} aria-sort={on && n === 0 ? (on.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+        <button type="button" className={`th-sort${on ? ' on' : ''}`} onClick={() => toggle(key, o.num ? 'desc' : 'asc')} title="Agregar al orden · invertir · quitar">
+          {label}<span className="arr" aria-hidden="true">{on ? (on.dir === 'asc' ? '▲' : '▼') : '↕'}</span>
+          {on && picked.length > 1 && <span className="ord">{n + 1}</span>}
         </button>
       </th>
     );
   };
-  return { sorted, th };
+  return { sorted, th, custom: picked.length > 0, reset: () => setPicked([]) };
 }
+
+/** Filtro de selección múltiple con casillas. Sin marcar nada no filtra. */
+export function MultiSelect({ id, label, value, onChange, options, empty = 'Todos' }: { id: string; label: string; value: string[]; onChange: (v: string[]) => void; options: (string | [string, string])[]; empty?: string }) {
+  const [open, setOpen] = useState(false);
+  const [end, setEnd] = useState(false); // abre hacia la izquierda si no cabe a la derecha
+  const menu = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const opts = options.map((o): [string, string] => (Array.isArray(o) ? o : [o, o]));
+  useEffect(() => {
+    if (!open) return;
+    const out = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); } };
+    document.addEventListener('pointerdown', out);
+    document.addEventListener('keydown', esc, true);
+    return () => { document.removeEventListener('pointerdown', out); document.removeEventListener('keydown', esc, true); };
+  }, [open]);
+  const summary = !value.length ? empty : value.length === 1 ? (opts.find(([v]) => v === value[0])?.[1] ?? value[0]) : `${value.length} seleccionados`;
+  return (
+    <div className="field multi" ref={box}>
+      <label htmlFor={id}>{label}</label>
+      <button type="button" id={id} className={`multi-btn${value.length ? ' on' : ''}`} aria-expanded={open} onClick={() => {
+        if (!open) setEnd((box.current?.getBoundingClientRect().left ?? 0) + (menu.current?.offsetWidth ?? 0) > document.documentElement.clientWidth - 8);
+        setOpen(!open);
+      }}>
+        <span className="multi-val">{summary}</span><span className="multi-arr" aria-hidden="true">▾</span>
+      </button>
+      <div ref={menu} className={`multi-menu${open ? ' open' : ''}${end ? ' end' : ''}`} role="group" aria-label={label}>
+        <div className="multi-actions">
+          <button type="button" className="btn link" onClick={() => onChange(opts.map(([v]) => v))}>Marcar todos</button>
+          <button type="button" className="btn link" onClick={() => onChange([])}>Limpiar</button>
+        </div>
+        <div className="multi-list">
+          {opts.map(([v, l]) => (
+            <label key={v} className="multi-opt">
+              <input type="checkbox" checked={value.includes(v)} onChange={() => onChange(value.includes(v) ? value.filter((x) => x !== v) : [...value, v])} />
+              <span>{l}</span>
+            </label>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+/** ¿Pasa el valor el filtro múltiple? */
+export const picks = (sel: string[], v: string) => !sel.length || sel.includes(v);
 
 /** Coincidencia de texto sin mayúsculas ni tildes. */
 export const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
