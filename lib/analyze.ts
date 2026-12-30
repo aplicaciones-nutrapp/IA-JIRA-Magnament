@@ -38,7 +38,7 @@ const CANCEL = /cancel|descart|anulad|rechazad|won'?t do|duplicad/i;
 const isCompleted = (i: { cat: Cat; canceled: boolean; resolved: number | null }) => i.cat === 'done' && !i.canceled && !!i.resolved;
 
 /* ───────── detección de campos personalizados ───────── */
-interface Fields { sp?: string; sprint?: string; flagged?: string; flaggedName: string }
+interface Fields { sp?: string; sprint?: string; flagged?: string; approvers?: string; flaggedName: string }
 function detectFields(names: Record<string, string>, raw: Raw[]): Fields {
   const ids = Object.keys(names || {});
   const find = (re: RegExp) => ids.find((k) => re.test(names[k]));
@@ -46,6 +46,7 @@ function detectFields(names: Record<string, string>, raw: Raw[]): Fields {
     sp: find(/^story points?$/i) || find(/story point estimate/i) || find(/story point/i) || find(/puntos de historia/i),
     sprint: find(/^sprint$/i),
     flagged: find(/^flagged$/i) || find(/^marcad/i) || find(/^impediment/i),
+    approvers: find(/^(aprobadores|approvers)$/i),
     flaggedName: 'Flagged',
   };
   if (!F.sprint) {
@@ -98,6 +99,7 @@ function normalize(it: Raw, F: Fields, site: string) {
     prio: prioRank(f.priority?.name),
     assignee: f.assignee?.displayName || 'Sin asignar',
     reporter: f.reporter?.displayName || '—',
+    approvers: ([] as Raw[]).concat((F.approvers && f[F.approvers]) || []).map((u: Raw) => u?.displayName).filter(Boolean),
     created: ms(f.created), updated: ms(f.updated), resolved: ms(f.resolutiondate),
     due: f.duedate ? ms(f.duedate + 'T23:59:59-05:00') : null,
     labels: Array.isArray(f.labels) ? f.labels : [],
@@ -137,6 +139,7 @@ export function buildModel(raw: Raw[], names: Record<string, string>, o: { site:
   for (const it of raw) {
     const f = it.fields || {};
     addAv(f.assignee); addAv(f.reporter);
+    for (const u of ([] as Raw[]).concat((F.approvers && f[F.approvers]) || [])) addAv(u);
     for (const c of f.comment?.comments || []) addAv(c.author);
     for (const h of it.changelog?.histories || []) addAv(h.author);
   }

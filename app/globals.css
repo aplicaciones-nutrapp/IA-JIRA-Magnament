@@ -398,3 +398,5 @@ nav.tabs .count.ok{background:var(--ok-soft);color:var(--ok)}
 .kpis.kpis-f button.kpi:focus-visible{outline-offset:-2px}
 .section-head .count-line:has(+.clear-all){margin-left:auto}
 .section-head .clear-all{align-self:center;transition:opacity .18s,background-color .18s}
+
+.ptags { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }

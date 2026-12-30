@@ -290,7 +290,7 @@ export function Tareas({ m, open, tf, setTf }: Ctx & { tf: TF; setTf: (t: TF) =>
       if (fl === 'hoy' && !inPeriod(i.lastActivity, 'hoy')) return false;
       if (fl === 'completados30' && !(isDone(i) && m.ref - (i.resolved || 0) <= 30 * DAY)) return false;
     }
-    return matches(tf.q, i.key, i.summary, i.status, i.assignee, i.labels.join(' '));
+    return matches(tf.q, i.key, i.summary, i.status, i.assignee, i.approvers.join(' '), i.labels.join(' '));
   }), [m, tf]);
   // Métricas de lo que dejan pasar los filtros. Cada tarjeta, al tocarla, deja en la tabla justo lo que cuenta
   const [card, setCard] = useState<string | null>(null);
@@ -311,7 +311,7 @@ export function Tareas({ m, open, tf, setTf }: Ctx & { tf: TF; setTf: (t: TF) =>
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const visible = useMemo(() => (cardFilter ? rows.filter(cardFilter) : rows), [rows, card, m]);
   const ts = useSort(visible, {
-    key: (i) => i.key, sum: (i) => i.summary, dev: (i) => i.assignee, status: (i) => i.status,
+    key: (i) => i.key, sum: (i) => i.summary, dev: (i) => i.assignee, status: (i) => i.status, appr: (i) => i.approvers.join(', ') || null,
     days: (i) => (i.daysInStatus == null ? null : Math.floor(i.daysInStatus)), prio: (i) => i.prio, sp: (i) => i.sp, due: (i) => (i.due ? dayOf(i.due) : null), act: (i) => i.lastActivity,
   }, { key: 'act', dir: 'desc' });
   // Selección para compartir: se conserva aunque cambien los filtros
@@ -319,6 +319,8 @@ export function Tareas({ m, open, tf, setTf }: Ctx & { tf: TF; setTf: (t: TF) =>
   const [copied, setCopied] = useState<'ok' | 'error' | null>(null);
   const selected = useMemo(() => new Set(sel), [sel]);
   const shown = ts.sorted.slice(0, 400);
+  // La columna Aprobador solo aparece cuando hay incidencias esperando aprobación
+  const withAppr = visible.some(is('approval'));
   const marked = shown.filter((i) => selected.has(i.key)).length;
   const hidden = sel.length - marked;
   const pick = (keys: string[], on: boolean) => { setCopied(null); setSel((cur) => (on ? [...new Set([...cur, ...keys])] : cur.filter((k) => !keys.includes(k)))); };
@@ -367,7 +369,7 @@ export function Tareas({ m, open, tf, setTf }: Ctx & { tf: TF; setTf: (t: TF) =>
         </div>
       </div>
       <div className="tbl-wrap"><table className="tbl">
-        <thead><tr><th className="pick"><input type="checkbox" aria-label="Seleccionar todas" title="Seleccionar todas" checked={shown.length > 0 && marked === shown.length} ref={(el) => { if (el) el.indeterminate = marked > 0 && marked < shown.length; }} onChange={(e) => pick(shown.map((i) => i.key), e.target.checked)} /></th>{ts.th('key', 'Clave')}{ts.th('sum', 'Resumen')}{ts.th('dev', 'Responsable')}{ts.th('status', 'Estado')}{ts.th('days', 'En estado', { num: true, cls: 'r' })}{ts.th('prio', 'Prioridad', { num: true })}{ts.th('sp', 'SP', { num: true, cls: 'r' })}{ts.th('due', 'Vence', { cls: 'r' })}{ts.th('act', 'Última actividad', { num: true })}</tr></thead>
+        <thead><tr><th className="pick"><input type="checkbox" aria-label="Seleccionar todas" title="Seleccionar todas" checked={shown.length > 0 && marked === shown.length} ref={(el) => { if (el) el.indeterminate = marked > 0 && marked < shown.length; }} onChange={(e) => pick(shown.map((i) => i.key), e.target.checked)} /></th>{ts.th('key', 'Clave')}{ts.th('sum', 'Resumen')}{ts.th('dev', 'Responsable')}{ts.th('status', 'Estado')}{withAppr && ts.th('appr', 'Aprobador')}{ts.th('days', 'En estado', { num: true, cls: 'r' })}{ts.th('prio', 'Prioridad', { num: true })}{ts.th('sp', 'SP', { num: true, cls: 'r' })}{ts.th('due', 'Vence', { cls: 'r' })}{ts.th('act', 'Última actividad', { num: true })}</tr></thead>
         <tbody>{shown.length ? shown.map((i) => (
           <tr className={`click${selected.has(i.key) ? ' picked' : ''}`} key={i.key} onClick={() => open(i.key)}>
             <td className="pick" onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Seleccionar ${i.key}`} checked={selected.has(i.key)} onChange={(e) => pick([i.key], e.target.checked)} /></td>
@@ -375,12 +377,13 @@ export function Tareas({ m, open, tf, setTf }: Ctx & { tf: TF; setTf: (t: TF) =>
             <td className="sum"><div className="clamp">{i.summary}</div><div className="small muted">{i.type}{i.versions.length ? ` · ${i.versions.join(', ')}` : ''}</div></td>
             <td><PersonTag name={i.assignee} avatars={m.avatars} /></td>
             <td><StatusPill i={i} />{i.blocked ? <> <span className="pill crit">bloqueado</span></> : i.blockInfer ? <> <span className="pill warn">posible bloqueo</span></> : null}</td>
+            {withAppr && <td>{!is('approval')(i) ? <span className="muted">—</span> : i.approvers.length ? <span className="ptags">{i.approvers.map((n) => <PersonTag key={n} name={n} avatars={m.avatars} />)}</span> : <span className="small muted">Sin aprobador</span>}</td>}
             <td className={`r ${i.stale ? '' : 'muted'}`}>{daysTxt(i.daysInStatus)}</td>
             <td className="small">{i.priority}</td><td className="r">{i.sp ?? '—'}</td>
             <td className="r small">{i.due ? <span style={i.overdue ? { color: 'var(--crit)', fontWeight: 600 } : undefined}>{fS(i.due)}</span> : '—'}</td>
             <td className="small act-cell" title={`Última actividad: ${i.lastActivityKind}`}><span className="num">{fS(i.lastActivity)} · {fH(i.lastActivity)}</span><PersonTag name={i.lastActivityBy} avatars={m.avatars} /><span className="muted">{i.lastActivityKind}</span></td>
           </tr>
-        )) : <tr><td colSpan={10} className="empty">Nada coincide con estos filtros.</td></tr>}</tbody>
+        )) : <tr><td colSpan={withAppr ? 11 : 10} className="empty">Nada coincide con estos filtros.</td></tr>}</tbody>
       </table></div>
     </section>
   );

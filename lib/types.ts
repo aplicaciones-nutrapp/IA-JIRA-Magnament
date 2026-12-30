@@ -22,6 +22,8 @@ export interface Issue {
   prio: number;
   assignee: string;
   reporter: string;
+  /** Campo «Aprobadores» de Jira. */
+  approvers: string[];
   created: number | null;
   updated: number | null;
   resolved: number | null;
