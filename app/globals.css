@@ -392,3 +392,9 @@ nav.tabs .count.ok{background:var(--ok-soft);color:var(--ok)}
 @media (max-width:1300px){.kpis.kpis-f{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media (max-width:520px){.kpis.kpis-f{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (prefers-reduced-motion:reduce){.kpis-f .v{animation:none}}
+.kpis.kpis-f button.kpi{font:inherit;color:var(--fg);text-align:left;align-items:flex-start;cursor:pointer;transition:background-color .18s,box-shadow .18s}
+.kpis.kpis-f button.kpi:hover{background:var(--surface-2)}
+.kpis.kpis-f button.kpi[aria-pressed="true"]{background:var(--accent-soft);box-shadow:inset 0 -3px 0 var(--accent)}
+.kpis.kpis-f button.kpi:focus-visible{outline-offset:-2px}
+.section-head .count-line:has(+.clear-all){margin-left:auto}
+.section-head .clear-all{align-self:center;transition:opacity .18s,background-color .18s}

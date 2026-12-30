@@ -292,27 +292,28 @@ export function Tareas({ m, open, tf, setTf }: Ctx & { tf: TF; setTf: (t: TF) =>
     }
     return matches(tf.q, i.key, i.summary, i.status, i.assignee, i.labels.join(' '));
   }), [m, tf]);
-  const ts = useSort(rows, {
-    key: (i) => i.key, sum: (i) => i.summary, proj: (i) => i.project.key, dev: (i) => i.assignee, status: (i) => i.status,
+  // Métricas de lo que dejan pasar los filtros. Cada tarjeta, al tocarla, deja en la tabla justo lo que cuenta
+  const [card, setCard] = useState<string | null>(null);
+  const is = (...k: string[]) => (i: Issue) => k.includes(stageOf(i, m.rules));
+  const tally = (f: (i: Issue) => boolean) => rows.filter(f).length;
+  const overdue = tally((i) => i.overdue);
+  const metrics: { l: string; f: (i: Issue) => boolean; s: string; cls?: string }[] = [
+    { l: 'Incidencias', f: () => true, s: `de ${m.issues.length}` },
+    { l: 'Por hacer', f: is('new', 'newun'), s: `${tally(is('newun'))} sin responsable` },
+    { l: 'En curso', f: is('progress'), s: `${tally((i) => i.stale && is('progress')(i))} > ${m.rules.inprog} d en estado` },
+    { l: 'Aprobación y revisión', f: is('approval', 'review'), s: `${tally(is('approval'))} aprob. · ${tally(is('review'))} rev.` },
+    { l: 'En despliegue', f: is('dev', 'qa', 'prd'), s: `DEV ${tally(is('dev'))} · QA ${tally(is('qa'))} · PRD ${tally(is('prd'))}` },
+    { l: 'Bloqueadas', f: (i) => i.blocked, s: `+${tally((i) => !i.blocked && !!i.blockInfer)} posibles`, cls: tally((i) => i.blocked) ? 'crit' : '' },
+    { l: 'Vencidas', f: (i) => i.overdue, s: `${rows.length ? Math.round((overdue / rows.length) * 100) : 0}% del total`, cls: overdue ? 'warn' : '' },
+    { l: 'Completadas', f: is('done'), s: `${tally(is('canceled'))} canceladas` },
+  ];
+  const cardFilter = metrics.find((k) => k.l === card)?.f;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const visible = useMemo(() => (cardFilter ? rows.filter(cardFilter) : rows), [rows, card, m]);
+  const ts = useSort(visible, {
+    key: (i) => i.key, sum: (i) => i.summary, dev: (i) => i.assignee, status: (i) => i.status,
     days: (i) => (i.daysInStatus == null ? null : Math.floor(i.daysInStatus)), prio: (i) => i.prio, sp: (i) => i.sp, due: (i) => (i.due ? dayOf(i.due) : null), act: (i) => i.lastActivity,
   }, { key: 'act', dir: 'desc' });
-  // Métricas de lo que dejan pasar los filtros (todas las filas, no solo las visibles)
-  const n: Record<string, number> = {};
-  rows.forEach((i) => { const s = stageOf(i, m.rules); n[s] = (n[s] || 0) + 1; });
-  const c = (...k: string[]) => k.reduce((a, x) => a + (n[x] || 0), 0);
-  const blocked = rows.filter((i) => i.blocked).length;
-  const maybe = rows.filter((i) => !i.blocked && i.blockInfer).length;
-  const overdue = rows.filter((i) => i.overdue).length;
-  const metrics: { l: string; v: number; s: string; cls?: string }[] = [
-    { l: 'Incidencias', v: rows.length, s: `de ${m.issues.length}` },
-    { l: 'Por hacer', v: c('new', 'newun'), s: `${c('newun')} sin responsable` },
-    { l: 'En curso', v: c('progress'), s: `${rows.filter((i) => i.stale && stageOf(i, m.rules) === 'progress').length} > ${m.rules.inprog} d en estado` },
-    { l: 'Aprobación y revisión', v: c('approval', 'review'), s: `${c('approval')} aprob. · ${c('review')} rev.` },
-    { l: 'En despliegue', v: c('dev', 'qa', 'prd'), s: `DEV ${c('dev')} · QA ${c('qa')} · PRD ${c('prd')}` },
-    { l: 'Bloqueadas', v: blocked, s: `+${maybe} posibles`, cls: blocked ? 'crit' : '' },
-    { l: 'Vencidas', v: overdue, s: `${rows.length ? Math.round((overdue / rows.length) * 100) : 0}% del total`, cls: overdue ? 'warn' : '' },
-    { l: 'Completadas', v: c('done'), s: `${c('canceled')} canceladas` },
-  ];
   // Selección para compartir: se conserva aunque cambien los filtros
   const [sel, setSel] = useState<string[]>([]);
   const [copied, setCopied] = useState<'ok' | 'error' | null>(null);
@@ -323,18 +324,24 @@ export function Tareas({ m, open, tf, setTf }: Ctx & { tf: TF; setTf: (t: TF) =>
   const pick = (keys: string[], on: boolean) => { setCopied(null); setSel((cur) => (on ? [...new Set([...cur, ...keys])] : cur.filter((k) => !keys.includes(k)))); };
   const copy = async (onlyUrls: boolean) => {
     // Primero en el orden de la tabla; al final las seleccionadas que el filtro oculta
-    const list = [...ts.sorted.filter((i) => selected.has(i.key)), ...m.issues.filter((i) => selected.has(i.key) && !rows.includes(i))];
+    const list = [...ts.sorted.filter((i) => selected.has(i.key)), ...m.issues.filter((i) => selected.has(i.key) && !visible.includes(i))];
     const text = list.map((i) => (onlyUrls ? i.url : `${i.key} - ${i.summary}\n${i.url}`)).join(onlyUrls ? '\n' : '\n\n');
     try { await navigator.clipboard.writeText(text); setCopied('ok'); } catch { setCopied('error'); }
   };
   const flag = (v: string, l: string) => <Chip on={tf.flags.includes(v)} onClick={() => setTf({ ...tf, flags: tf.flags.includes(v) ? tf.flags.filter((x) => x !== v) : [...tf.flags, v] })}>{l}</Chip>;
+  const dirty = !!(tf.q || tf.proj.length || tf.dev.length || tf.type.length || tf.cat.length || tf.flags.length || card || sel.length || ts.custom);
+  const clearAll = () => { setTf(defaultTF); setCard(null); setSel([]); setCopied(null); ts.reset(); };
   return (
     <section className="section">
-      <div className="section-head"><h2>Tareas</h2><span className="count-line num">{rows.length} de {m.issues.length}{rows.length > 400 ? ' · mostrando 400' : ''}</span></div>
+      <div className="section-head"><h2>Tareas</h2><span className="count-line num">{visible.length} de {m.issues.length}{visible.length > 400 ? ' · mostrando 400' : ''}</span><button type="button" className="btn sm clear-all" onClick={clearAll} disabled={!dirty} title="Quita filtros, tarjeta, selección y orden">Limpiar todo</button></div>
       <div className="kpis kpis-f" aria-label="Métricas según los filtros">
-        {metrics.map((k) => (
-          <div key={k.l} className={`kpi ${k.cls || ''}`}><span className="v" key={k.v}>{k.v}</span><span className="l">{k.l}</span><span className="s">{k.s}</span></div>
-        ))}
+        {metrics.map((k) => {
+          const v = tally(k.f);
+          const on = k.l === 'Incidencias' ? !card : card === k.l;
+          return (
+            <button type="button" key={k.l} className={`kpi ${k.cls || ''}`} aria-pressed={on} title={on ? 'Mostrando estas incidencias' : 'Ver estas incidencias'} onClick={() => setCard(k.l === 'Incidencias' || card === k.l ? null : k.l)}><span className="v" key={v}>{v}</span><span className="l">{k.l}</span><span className="s">{k.s}</span></button>
+          );
+        })}
       </div>
       <div className="filters">
         <SearchField id="tf-q" value={tf.q} onChange={(v) => setTf({ ...tf, q: v })} placeholder="Clave, resumen, estado, persona" />
@@ -360,13 +367,12 @@ export function Tareas({ m, open, tf, setTf }: Ctx & { tf: TF; setTf: (t: TF) =>
         </div>
       </div>
       <div className="tbl-wrap"><table className="tbl">
-        <thead><tr><th className="pick"><input type="checkbox" aria-label="Seleccionar todas" title="Seleccionar todas" checked={shown.length > 0 && marked === shown.length} ref={(el) => { if (el) el.indeterminate = marked > 0 && marked < shown.length; }} onChange={(e) => pick(shown.map((i) => i.key), e.target.checked)} /></th>{ts.th('key', 'Clave')}{ts.th('sum', 'Resumen')}{ts.th('proj', 'Proyecto')}{ts.th('dev', 'Responsable')}{ts.th('status', 'Estado')}{ts.th('days', 'En estado', { num: true, cls: 'r' })}{ts.th('prio', 'Prioridad', { num: true })}{ts.th('sp', 'SP', { num: true, cls: 'r' })}{ts.th('due', 'Vence', { cls: 'r' })}{ts.th('act', 'Última actividad', { num: true })}</tr></thead>
+        <thead><tr><th className="pick"><input type="checkbox" aria-label="Seleccionar todas" title="Seleccionar todas" checked={shown.length > 0 && marked === shown.length} ref={(el) => { if (el) el.indeterminate = marked > 0 && marked < shown.length; }} onChange={(e) => pick(shown.map((i) => i.key), e.target.checked)} /></th>{ts.th('key', 'Clave')}{ts.th('sum', 'Resumen')}{ts.th('dev', 'Responsable')}{ts.th('status', 'Estado')}{ts.th('days', 'En estado', { num: true, cls: 'r' })}{ts.th('prio', 'Prioridad', { num: true })}{ts.th('sp', 'SP', { num: true, cls: 'r' })}{ts.th('due', 'Vence', { cls: 'r' })}{ts.th('act', 'Última actividad', { num: true })}</tr></thead>
         <tbody>{shown.length ? shown.map((i) => (
           <tr className={`click${selected.has(i.key) ? ' picked' : ''}`} key={i.key} onClick={() => open(i.key)}>
             <td className="pick" onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Seleccionar ${i.key}`} checked={selected.has(i.key)} onChange={(e) => pick([i.key], e.target.checked)} /></td>
             <td><KeyLink i={i} /></td>
             <td className="sum"><div className="clamp">{i.summary}</div><div className="small muted">{i.type}{i.versions.length ? ` · ${i.versions.join(', ')}` : ''}</div></td>
-            <td className="small">{i.project.key}</td>
             <td><PersonTag name={i.assignee} avatars={m.avatars} /></td>
             <td><StatusPill i={i} />{i.blocked ? <> <span className="pill crit">bloqueado</span></> : i.blockInfer ? <> <span className="pill warn">posible bloqueo</span></> : null}</td>
             <td className={`r ${i.stale ? '' : 'muted'}`}>{daysTxt(i.daysInStatus)}</td>
@@ -374,7 +380,7 @@ export function Tareas({ m, open, tf, setTf }: Ctx & { tf: TF; setTf: (t: TF) =>
             <td className="r small">{i.due ? <span style={i.overdue ? { color: 'var(--crit)', fontWeight: 600 } : undefined}>{fS(i.due)}</span> : '—'}</td>
             <td className="small act-cell" title={`Última actividad: ${i.lastActivityKind}`}><span className="num">{fS(i.lastActivity)} · {fH(i.lastActivity)}</span><PersonTag name={i.lastActivityBy} avatars={m.avatars} /><span className="muted">{i.lastActivityKind}</span></td>
           </tr>
-        )) : <tr><td colSpan={11} className="empty">Nada coincide con estos filtros.</td></tr>}</tbody>
+        )) : <tr><td colSpan={10} className="empty">Nada coincide con estos filtros.</td></tr>}</tbody>
       </table></div>
     </section>
   );

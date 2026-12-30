@@ -113,7 +113,7 @@ export function useSort<T>(rows: T[], getters: Record<string, (r: T) => Val>, in
 /** Filtro de selección múltiple con casillas. Sin marcar nada no filtra. */
 export function MultiSelect({ id, label, value, onChange, options, empty = 'Todos' }: { id: string; label: string; value: string[]; onChange: (v: string[]) => void; options: (string | [string, string])[]; empty?: string }) {
   const [open, setOpen] = useState(false);
-  const [end, setEnd] = useState(false); // abre hacia la izquierda si no cabe a la derecha
+  const [end, setEnd] = useState(true); // abre hacia la izquierda si no cabe a la derecha; cerrado no debe desbordar
   const menu = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const opts = options.map((o): [string, string] => (Array.isArray(o) ? o : [o, o]));
